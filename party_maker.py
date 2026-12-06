@@ -546,4 +546,4 @@ class PokemonSelector:
         general_recommendations.sort(key=sort_key, reverse=True)
         mega_recommendations.sort(key=sort_key, reverse=True)
 
-        return general_recommendations[:100], mega_recommendations, common_weaknesses, common_not_resisted, recommended_attack_types
+        return general_recommendations[:200], mega_recommendations, common_weaknesses, common_not_resisted, recommended_attack_types

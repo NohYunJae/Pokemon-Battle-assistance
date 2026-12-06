@@ -10,7 +10,7 @@ from party_maker import TeamAnalyzer, PokemonSelector, DATA_DIR
 # =====================================================================
 # [전체 글꼴 설정] 아래 FONT_FAMILY 값만 변경하면 화면 전체 글꼴이 일괄 변경됩니다.
 # =====================================================================
-FONT_FAMILY = "맑은 고딕"  # macOS의 경우 "Apple SD Gothic Neo" 등으로 변경 가능
+FONT_FAMILY = "맑은 고딕" 
 
 FONTS = {
     "title": (FONT_FAMILY, 18, "bold"),
@@ -229,7 +229,7 @@ class PartyView(ctk.CTkFrame):
         self.tabview._segmented_button.configure(font=FONTS["body_bold"])
 
         self.tab_summary = self.tabview.add("파티 상성 요약")
-        self.tab_general = self.tabview.add("일반 포켓몬 추천 (Top 100)")
+        self.tab_general = self.tabview.add("일반 포켓몬 추천 (Top 200)")
         self.tab_mega = self.tabview.add("메가진화 포켓몬 추천")
 
         self._build_summary_tab()
@@ -430,7 +430,7 @@ class PartyView(ctk.CTkFrame):
 
             selector = PokemonSelector()
             (
-                general_top100,
+                general_top200,
                 mega_list,
                 common_weaknesses,
                 common_not_resisted,
@@ -441,7 +441,7 @@ class PartyView(ctk.CTkFrame):
                 0,
                 self._update_ui_results,
                 offense_result,
-                general_top100,
+                general_top200,
                 mega_list,
                 common_weaknesses,
                 common_not_resisted,
@@ -465,14 +465,14 @@ class PartyView(ctk.CTkFrame):
     def _update_ui_results(
         self,
         offense_result,
-        general_top100,
+        general_top200,
         mega_list,
         common_weaknesses,
         common_not_resisted,
         recommended_attack_types,
         top_n,
     ):
-        self.general_data = general_top100
+        self.general_data = general_top200
         self.mega_data = mega_list
 
         # 1. 방어 취약 타입 텍스트 업데이트 (test 코드 포맷 반영)
@@ -527,11 +527,11 @@ class PartyView(ctk.CTkFrame):
         self._set_textbox_content(self.unweak_textbox, "\n".join(unweak_lines))
 
         # 4. 추천 포켓몬 Treeview 갱신 (세부 점수 컬럼 모두 포함)
-        self._populate_tree(self.general_tree, general_top100)
+        self._populate_tree(self.general_tree, general_top200)
         self._populate_tree(self.mega_tree, mega_list)
 
         # 첫 번째 항목 자동 선택하여 하단 상세 내역 즉시 표시
-        if general_top100:
+        if general_top200:
             first_id = self.general_tree.get_children()[0]
             self.general_tree.selection_set(first_id)
             self._on_tree_select(self.general_tree, self.general_detail_box, is_mega=False)
@@ -547,7 +547,7 @@ class PartyView(ctk.CTkFrame):
 
         self.analyze_btn.configure(state="normal")
         self.status_label.configure(
-            text=f"완료! (일반 {len(general_top100)}마리 / 메가 {len(mega_list)}마리 추천)",
+            text=f"완료! (일반 {len(general_top200)}마리 / 메가 {len(mega_list)}마리 추천)",
             text_color="#55ff55",
         )
 
