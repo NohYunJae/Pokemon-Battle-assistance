@@ -428,10 +428,14 @@ class PokemonSelector:
                     safety_score += FILTER_PASS_SCORE
 
                 def is_type_covered(atk_type):
-                    cand_mult = self._get_type_multiplier_with_ability(analyzer, atk_type, poke_types, ability)
-                    if cand_mult < 1.0:
-                        return True
-                    return any(mult < 1.0 for mult in party_mults[atk_type])
+                    cand_mult = self._get_type_multiplier_with_ability(
+                        analyzer, atk_type, poke_types, ability
+                    )
+                    # 후보 자신이 해당 타입에 약점(2배 이상)이면 방어 보완으로 간주하지 않음
+                    if cand_mult >= 2.0:
+                        return False
+                    # 후보 자신이 반감/무효(1배 미만)로 받아낼 수 있을 때 보완 인정
+                    return cand_mult < 1.0
 
                 covered_weaknesses = [
                     atk_type for atk_type in common_weaknesses.keys()
