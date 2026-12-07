@@ -112,14 +112,27 @@ class PartyView(ctk.CTkFrame):
         return sorted(files)
 
     def refresh_samples(self):
-        """샘플 목록 새로고침"""
         self.available_samples = self._load_sample_list()
         values = ["(선택 안함)"] + self.available_samples
+        removed_count = 0
+
         for combo in self.slot_combos:
             current = combo.get()
             combo.configure(values=values)
             if current not in values:
                 combo.set("(선택 안함)")
+                if current != "(선택 안함)":
+                    removed_count += 1
+
+        sample_count = len(self.available_samples)
+        if removed_count > 0:
+            msg = f"샘플 새로고침 완료 ({sample_count}개) · 삭제된 {removed_count}개 슬롯 초기화됨"
+            color = "#ffaa44"
+        else:
+            msg = f"샘플 새로고침 완료 ({sample_count}개 불러옴)"
+            color = "#55ff55"
+
+        self.status_label.configure(text=msg, text_color=color)
 
     def _build_ui(self):
         """전체 레이아웃 구성 (좌측: 파티 구성 / 우측: 분석 및 추천 결과)"""

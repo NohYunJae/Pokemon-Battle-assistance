@@ -16,11 +16,18 @@ WEATHER_ABILITY_MAP = {
 }
 
 
+def clean_str(val):
+    """문자열 앞뒤 및 내부 공백/특수공백(\xa0) 정제"""
+    if val is None:
+        return ""
+    return str(val).replace("\xa0", "").strip()
+
+
 def get_weather_state(value):
     """특성 또는 샘플 날씨 값을 '쾌청', '비', None으로 반환"""
-    if not value:
+    val = clean_str(value)
+    if not val:
         return None
-    val = str(value).strip()
     if val in WEATHER_ABILITY_MAP:
         return WEATHER_ABILITY_MAP[val]
     if val in ("쾌청", "비"):
@@ -43,6 +50,70 @@ def get_weather_multiplier(atk_type, weather):
     return 1.0
 
 
+def calc_type_chart_multiplier(atk_type, def_types):
+    """순수 타입 상성표 기준 방어 배율 계산"""
+    multiplier = 1.0
+    for def_type in def_types:
+        dt = clean_str(def_type)
+        if dt and atk_type in type_chart:
+            multiplier *= type_chart[atk_type].get(dt, 1.0)
+    return multiplier
+
+
+def calc_defensive_multiplier(atk_type, def_types, ability=None, item=None, weather=None):
+    """
+    타입 + 특성 + 지닌도구(풍선 등) + 날씨를 모두 종합한 최종 방어 배율 계산
+    (내 파티 샘플과 추천 후보 포켓몬 모두 공통 사용)
+    """
+    ability = clean_str(ability)
+    item = clean_str(item)
+
+    # 1. 지닌도구 효과 (풍선: 땅 타입 무효)
+    if item == "풍선" and atk_type == "땅":
+        return 0.0
+
+    # 2. 특성으로 인한 타입 무효화
+    if ability:
+        if ability in ("부유", "흙먹기") and atk_type == "땅":
+            return 0.0
+        elif ability == "타오르는불꽃" and atk_type == "불꽃":
+            return 0.0
+        elif ability in ("저수", "마중물", "건조피부") and atk_type == "물":
+            return 0.0
+        elif ability in ("축전", "피뢰침", "전기엔진") and atk_type == "전기":
+            return 0.0
+        elif ability == "초식" and atk_type == "풀":
+            return 0.0
+
+    # 3. 기본 타입 상성 배율
+    multiplier = calc_type_chart_multiplier(atk_type, def_types)
+
+    # 4. 특성으로 인한 데미지 반감/증가 보정
+    if ability:
+        if ability == "두꺼운지방" and atk_type in ("불꽃", "얼음"):
+            multiplier *= 0.5
+        elif ability == "내열" and atk_type == "불꽃":
+            multiplier *= 0.5
+        elif ability == "정화소금" and atk_type == "고스트":
+            multiplier *= 0.5
+        elif ability == "보송보송" and atk_type == "불꽃":
+            multiplier *= 2.0
+
+    # 5. 날씨 배율 적용
+    multiplier *= get_weather_multiplier(atk_type, weather)
+
+    # 6. 건조피부 불꽃 약점 보정
+    if ability == "건조피부" and atk_type == "불꽃":
+        if multiplier < 1.0:
+            return 1.0
+        elif multiplier == 1.0:
+            return 2.0
+        else:
+            return multiplier * 1.25
+
+    return multiplier
+
+
 class TeamAnalyzer:
     """포켓몬 파티 분석 클래스"""
     def __init__(self, sample_names, move_csv="PokeMove.csv"):
@@ -56,8 +127,10 @@ class TeamAnalyzer:
 
     def get_main_moves(self, sample):
         """결정력 계산 및 주력기/보조기 선정 로직"""
-        pkm = Pokemon(sample["포켓몬"], sample["성격"], sample["SPs"], sample["IVs"],
-                    lv=50, item=sample.get("지닌도구"), ability=sample.get("특성"))
+        pkm = Pokemon(
+            sample["포켓몬"], sample["성격"], sample["SPs"], sample["IVs"],
+            lv=50, item=sample.get("지닌도구"), ability=sample.get("특성")
+        )
 
         main_list = []
         sub_list = []
@@ -94,18 +167,32 @@ class TeamAnalyzer:
         return {"주력기목록": main_list, "보조기목록": sub_list}
 
     def _get_type_multiplier(self, atk_type, def_types):
-        """공격 타입과 방어 포켓몬의 타입들(복합 타입 포함)을 받아 최종 상성 배율을 계산"""
-        multiplier = 1.0
-        for def_type in def_types:
-            if def_type and atk_type in type_chart:
-                mult = type_chart[atk_type].get(def_type, 1.0)
-                multiplier *= mult
-        return multiplier
+        """공격 타입과 방어 포켓몬의 타입들(복합 타입 포함)을 받아 순수 상성 배율을 계산"""
+        return calc_type_chart_multiplier(atk_type, def_types)
+
+    def get_member_defense_multiplier(self, sample, atk_type, override_weather=None):
+        """내 파티 샘플 1마리의 특성·지닌도구·날씨를 모두 반영한 방어 배율 계산"""
+        def_types = sample.get("타입", [])
+        ability = sample.get("특성")
+        item = sample.get("지닌도구")
+        weather = (
+            override_weather
+            or get_weather_state(sample.get("날씨"))
+            or get_weather_state(ability)
+            or self.get_party_weather()
+        )
+        return calc_defensive_multiplier(
+            atk_type=atk_type,
+            def_types=def_types,
+            ability=ability,
+            item=item,
+            weather=weather,
+        )
 
     def get_party_weather(self):
-        """기존 파티에 설정된 날씨('쾌청', '비', None) 반환"""
+        """기존 파티에 설정된 날씨 또는 날씨 특성('쾌청', '비', None) 반환"""
         for sample in self.party:
-            w = get_weather_state(sample.get("날씨"))
+            w = get_weather_state(sample.get("날씨")) or get_weather_state(sample.get("특성"))
             if w:
                 return w
         return None
@@ -253,7 +340,7 @@ class TeamAnalyzer:
         return True
 
     def analyze_party_defense(self):
-        """파티 방어 상성 분석: 기존 파티 날씨를 반영해 약점 및 반감 불가 타입 재계산"""
+        """파티 방어 상성 분석: 내 파티 샘플의 특성·지닌도구·날씨를 모두 반영해 약점 및 반감 불가 타입 계산"""
         total_party_size = len(self.party)
         threshold = total_party_size / 2
         party_weather = self.get_party_weather()
@@ -263,14 +350,16 @@ class TeamAnalyzer:
         weakness_counts = {}
         not_resisted_counts = {}
 
-        for idx, sample in enumerate(self.party):
-            def_types = sample.get("타입", [])
-            member_weather = get_weather_state(sample.get("날씨")) or party_weather
+        for sample in self.party:
+            member_weather = (
+                get_weather_state(sample.get("날씨"))
+                or get_weather_state(sample.get("특성"))
+                or party_weather
+            )
 
             for atk_type in all_attack_types:
-                mult = (
-                    self._get_type_multiplier(atk_type, def_types)
-                    * get_weather_multiplier(atk_type, member_weather)
+                mult = self.get_member_defense_multiplier(
+                    sample, atk_type, override_weather=member_weather
                 )
 
                 if mult >= 2.0:
@@ -309,41 +398,20 @@ class PokemonSelector:
             return ability_weather
         return analyzer.get_party_weather()
 
-    def _get_party_multiplier_with_weather(self, analyzer, atk_type, def_types, ability):
-        """후보 특성이 만드는 날씨를 반영한 기존 파티원 방어 배율 계산"""
+    def _get_party_multiplier_with_weather(self, analyzer, sample, atk_type, ability):
+        """후보 특성이 만드는 날씨 + 기존 파티 샘플의 특성·지닌도구를 반영한 방어 배율 계산"""
         weather = self._get_effective_weather(analyzer, ability)
-        return (
-            analyzer._get_type_multiplier(atk_type, def_types)
-            * get_weather_multiplier(atk_type, weather)
-        )
+        return analyzer.get_member_defense_multiplier(sample, atk_type, override_weather=weather)
 
     def _get_type_multiplier_with_ability(self, analyzer, atk_type, def_types, ability):
-        multiplier = analyzer._get_type_multiplier(atk_type, def_types)
-
-        if ability:
-            if ability in ["부유", "흙먹기"] and atk_type == "땅":
-                return 0.0
-            elif ability == "타오르는불꽃" and atk_type == "불꽃":
-                return 0.0
-            elif ability in ["저수", "마중물", "건조피부"] and atk_type == "물":
-                return 0.0
-            elif ability in ["축전", "피뢰침", "전기엔진"] and atk_type == "전기":
-                return 0.0
-            elif ability == "초식" and atk_type == "풀":
-                return 0.0
-
         weather = self._get_effective_weather(analyzer, ability)
-        multiplier *= get_weather_multiplier(atk_type, weather)
-
-        if ability == "건조피부" and atk_type == "불꽃":
-            if multiplier < 1.0:
-                return 1.0
-            elif multiplier == 1.0:
-                return 2.0
-            else:
-                return multiplier * 1.25
-
-        return multiplier
+        return calc_defensive_multiplier(
+            atk_type=atk_type,
+            def_types=def_types,
+            ability=ability,
+            item=None,
+            weather=weather,
+        )
 
     def recommend_pokemon_defense(self, analyzer):
         """방어 상성 기반 추천 점수 계산 함수"""
@@ -351,16 +419,16 @@ class PokemonSelector:
         common_weaknesses = defense_result["common_weaknesses"]
         common_not_resisted = defense_result["common_not_resisted"]
 
-        existing_party_types = [sample.get("타입", []) for sample in analyzer.party]
         new_party_size = len(analyzer.party) + 1
         new_threshold = new_party_size / 2
         all_attack_types = list(type_chart.keys())
 
+        # 기존 파티(특성·도구 반영)가 단 1마리도 반감/무효로 받지 못하는 사각지대 타입 계산
         completely_unresisted_types = set()
         for atk_type in all_attack_types:
             all_fail_to_resist = all(
-                analyzer._get_type_multiplier(atk_type, def_types) >= 1.0
-                for def_types in existing_party_types
+                analyzer.get_member_defense_multiplier(sample, atk_type) >= 1.0
+                for sample in analyzer.party
             )
             if all_fail_to_resist:
                 completely_unresisted_types.add(atk_type)
@@ -381,36 +449,37 @@ class PokemonSelector:
             for ability in candidate_abilities:
                 display_name = f"{poke_name}({ability})" if ability else poke_name
 
+                # 기존 파티원들의 특성·도구·후보 날씨까지 모두 반영한 방어 배율 리스트
                 party_mults = {
                     atk_type: [
-                        self._get_party_multiplier_with_weather(analyzer, atk_type, def_types, ability)
-                        for def_types in existing_party_types
+                        self._get_party_multiplier_with_weather(analyzer, sample, atk_type, ability)
+                        for sample in analyzer.party
                     ]
                     for atk_type in all_attack_types
                 }
 
-                def eval_filter_1(poke_types):
+                def eval_filter_1(p_types):
                     has_weakness = any(
-                        self._get_type_multiplier_with_ability(analyzer, atk_type, poke_types, ability) >= 2.0
+                        self._get_type_multiplier_with_ability(analyzer, atk_type, p_types, ability) >= 2.0
                         for atk_type in common_weaknesses.keys()
                     )
                     return not has_weakness
 
-                def eval_filter_2(poke_types):
+                def eval_filter_2(p_types):
                     for atk_type in all_attack_types:
                         weak_count = sum(
                             1 for mult in party_mults[atk_type]
                             if mult >= 2.0
                         )
-                        if self._get_type_multiplier_with_ability(analyzer, atk_type, poke_types, ability) >= 2.0:
+                        if self._get_type_multiplier_with_ability(analyzer, atk_type, p_types, ability) >= 2.0:
                             weak_count += 1
                         if weak_count >= new_threshold:
                             return False
                     return True
 
-                def eval_filter_3(poke_types):
+                def eval_filter_3(p_types):
                     has_blindspot_weakness = any(
-                        self._get_type_multiplier_with_ability(analyzer, atk_type, poke_types, ability) >= 2.0
+                        self._get_type_multiplier_with_ability(analyzer, atk_type, p_types, ability) >= 2.0
                         for atk_type in completely_unresisted_types
                     )
                     return not has_blindspot_weakness
@@ -431,10 +500,8 @@ class PokemonSelector:
                     cand_mult = self._get_type_multiplier_with_ability(
                         analyzer, atk_type, poke_types, ability
                     )
-                    # 후보 자신이 해당 타입에 약점(2배 이상)이면 방어 보완으로 간주하지 않음
                     if cand_mult >= 2.0:
                         return False
-                    # 후보 자신이 반감/무효(1배 미만)로 받아낼 수 있을 때 보완 인정
                     return cand_mult < 1.0
 
                 covered_weaknesses = [
