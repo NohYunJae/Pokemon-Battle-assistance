@@ -100,6 +100,9 @@ class Power_modifiers:
         elif ability == "천하장사" and self.move.category == "물리":
             ability_mod = 2.0
 
+        elif ability == "독폭주" and status in ["독", "맹독"] and self.move.category == "물리":
+            ability_mod = 2.0
+
         elif ability == "근성" and bool(status) and self.move.category == "물리":
             atk_stat_mod_num = 6144
 
